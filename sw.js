@@ -1,6 +1,6 @@
 /* Service worker: guarda la app para abrirla sin conexión.
    Si cambiás archivos de la app, sube el número de VERSION para forzar la actualización. */
-const VERSION = "v6";
+const VERSION = "v8";
 const CACHE = "guitar-visualizer-" + VERSION;
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 
