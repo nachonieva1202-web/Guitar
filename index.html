@@ -308,8 +308,8 @@ button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .cc-slide{flex:0 0 100%;min-width:0;height:100%}.cc-slide svg{width:100%;height:100%;display:block}
 .cc-f{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10.5px;color:var(--mute);font-weight:700;padding-top:2px;white-space:nowrap}
 .cc-f span:first-child{overflow:hidden;text-overflow:ellipsis}
-.cc-dots{display:flex;gap:2px}.cc-dots i{display:block;width:16px;height:14px;position:relative}
-.cc-dots i::after{content:"";position:absolute;left:5px;top:4px;width:6px;height:6px;border-radius:50%;background:var(--dot-off)}
+.cc-dots{display:flex}.cc-dots i{display:block;width:13px;height:16px;position:relative}
+.cc-dots i::after{content:"";position:absolute;left:3px;top:5px;width:6px;height:6px;border-radius:50%;background:var(--dot-off)}
 .cc-card.sel .cc-dots i.on::after{background:var(--pick)}.cc-card.good .cc-dots i.on::after{background:var(--good)}
 .cc-none{margin:auto;color:var(--mute);font-size:12px;text-align:center;padding:8px}
 .cl{cursor:pointer}.cl text{fill:var(--fg);font-weight:700;font-size:12.5px;text-anchor:middle;dominant-baseline:central;pointer-events:none;font-family:var(--font)}
@@ -449,16 +449,17 @@ const CLASSIC={
  "9|maj":"x02220","9|min":"x02210","9|dom7":"x02020","9|min7":"x02010","9|maj7":"x02120","9|sus2":"x02200","9|sus4":"x02230","9|s7sus4":"x02030","9|add9":"x02420",
  "11|dom7":"x21202"};
 const SHAPE_CACHE=new Map();
-function chordShapes(root,type,tuning){
+/* todas = true: devuelve todas las posiciones tocables (varias por traste), ordenadas del traste más bajo al más alto */
+function chordShapes(root,type,tuning,todas){
   root=mod(root,12);
-  const key=root+"|"+type+"|"+tuning.join(",");
+  const key=root+"|"+type+"|"+tuning.join(",")+(todas?"|T":"");
   if(SHAPE_CACHE.has(key))return SHAPE_CACHE.get(key);
   const iv=CHORDS[type].s,n=iv.length,tones=iv.map(i=>mod(root+i,12));
   const opt=new Set();
   if(n>=4&&iv.includes(7))opt.add(mod(root+7,12));                         // la quinta se puede omitir en acordes de 4+ notas
   if(n>=6&&iv.includes(2))opt.add(mod(root+2,12));                         // y la novena en los de 6
   const need=tones.filter(p=>!opt.has(p)),open=tuning.map(m=>mod(m,12));
-  const best=new Map(),cur=[-1,-1,-1,-1,-1,-1];
+  const best=new Map(),multi=new Map(),cur=[-1,-1,-1,-1,-1,-1];
   for(let lo=0;lo<=12;lo++){                                               // lo = traste más bajo que se pisa (0 = todo al aire)
     const opts=[];
     for(let s=0;s<6;s++){
@@ -485,6 +486,11 @@ function chordShapes(root,type,tuning){
       const score=(6-snd.length)*2+nf+(fg.barre?1:0)+span+gap+lo*.04-(lo<=3?nOpen*.6:0);
       const bk=lo+"|"+(nOpen>0?1:0),prev=best.get(bk);                      // una mejor forma por traste, con y sin cuerdas al aire
       if(!prev||score<prev.score)best.set(bk,{frets:cur.slice(),fingers:fg.fingers,bars:fg.bars,under:fg.under,barre:fg.barre,lo,score,nOpen});
+      if(todas){                                                            // las 4 mejores formas de cada traste
+        const arr=multi.get(bk)||[];
+        arr.push({frets:cur.slice(),fingers:fg.fingers,bars:fg.bars,under:fg.under,barre:fg.barre,lo,score,nOpen});
+        arr.sort((x,y)=>x.score-y.score);if(arr.length>10)arr.length=10;multi.set(bk,arr);
+      }
     };
     const rec=s=>{if(s===6)return check();for(const f of opts[s]){cur[s]=f;rec(s+1)}};
     rec(0);
@@ -494,6 +500,23 @@ function chordShapes(root,type,tuning){
   if(cl){
     const cf=[...cl].map(c=>c==="x"?-1:+c),fr=cf.filter(x=>x>0),fg=assignFingers(cf,cf.includes(0));
     if(fg)pick.push({frets:cf,fingers:fg.fingers,bars:fg.bars,under:fg.under,barre:fg.barre,lo:fr.length?Math.min(...fr):0,score:0,nOpen:cf.filter(x=>x===0).length});
+  }
+  if(todas){
+    const seen=new Set(pick.map(f=>f.frets.join(",")));
+    for(const f of [...multi.values()].flat()){
+      if(f.nOpen>0)continue;                                                 // las abiertas salen de la lista clásica; acá solo las cerradas
+      const ns=f.frets.filter(x=>x>=0).length;if(ns<5&&f.frets.findIndex(x=>x>=0)<2)continue;   // 4 cuerdas solo si arrancan desde la 4ª o más aguda
+      const k=f.frets.join(",");if(seen.has(k))continue;seen.add(k);pick.push(f);
+    }
+    const snd=f=>f.frets.filter(x=>x>=0).length;
+    const dom=f=>pick.some(g=>g!==f&&snd(g)>snd(f)&&f.frets.every((x,i)=>x<0||g.frets[i]===x));   // misma forma pero con más cuerdas sonando
+    const left=pick.filter(f=>!dom(f)).sort((x,y)=>x.lo-y.lo||x.score-y.score),perLo={};
+    pick.length=0;
+    for(const f of left){perLo[f.lo]=(perLo[f.lo]||0)+1;if(perLo[f.lo]<=3)pick.push(f)}
+    pick.sort((x,y)=>x.lo-y.lo||x.score-y.score);
+    pick.forEach(f=>{f.name=f.lo===0?"Al aire":(f.nOpen>0&&f.lo<=4)?"Abierta":f.barre?"Cejilla tr. "+f.lo:"Traste "+f.lo});
+    SHAPE_CACHE.set(key,pick);
+    return pick;
   }
   const all=[...best.values()].sort((x,y)=>x.score-y.score);
   for(const f of all){
@@ -927,7 +950,7 @@ function openSettings(){
    <button class="sw ${S.fretnums?"on":""}" data-set="fretnums">Números de traste<i></i></button>
    <button class="sw ${notation==="en"?"on":""}" data-set="notation">Notas en cifrado inglés (C D E)<i></i></button>
    <button class="btn" data-set="tour" style="flex:none;min-height:48px">Ver el tutorial otra vez</button>
-   <div class="note-info" style="text-align:center">Versión 7 · Círculo de acordes con posiciones</div>`);
+   <div class="note-info" style="text-align:center">Versión 8 · Todas las posiciones del acorde</div>`);
 }
 $("gear").addEventListener("click",openSettings);
 $("sheet").addEventListener("click",e=>{
@@ -1273,14 +1296,12 @@ const pos={},lists={};
 const tabTxt=f=>f.frets.map(x=>x<0?"x":x).join(" ");
 const ckey=(m,i)=>S.tuning.join(",")+"|"+m+"-"+i;
 const curIx=k=>Math.min(pos[k]||0,Math.max(0,(lists[k]||[]).length-1));
-/* la más fácil primero; el resto de grave a agudo */
+/* todas las posiciones, ordenadas desde el traste más bajo hasta el más alto */
 function formsOf(m,i){
-  const pc=m?minPc(i):majPc(i),sh=chordShapes(pc,m?"min":"maj",S.tuning);
-  if(!sh.length)return{pc,list:[]};
-  const e=sh.reduce((x,y)=>y.score<x.score?y:x);
-  return{pc,list:[e,...sh.filter(f=>f!==e)]};
+  const pc=m?minPc(i):majPc(i);
+  return{pc,list:chordShapes(pc,m?"min":"maj",S.tuning,true)};
 }
-const footHtml=(list,ix)=>`<span>${list[ix].name}${list.length>1?" · "+(ix+1)+"/"+list.length:""}</span>${list.length>1?`<span class="cc-dots">${list.map((_,j)=>`<i data-d="${j}" class="${j===ix?"on":""}"></i>`).join("")}</span>`:""}`;
+const footHtml=(list,ix)=>`<span>${list[ix].name}${list.length>1?" · "+(ix+1)+"/"+list.length:""}</span>${list.length>1&&list.length<=6?`<span class="cc-dots">${list.map((_,j)=>`<i data-d="${j}" class="${j===ix?"on":""}"></i>`).join("")}</span>`:""}`;
 function drawCards(){
   $("ccGrid").innerHTML=group().map(([m,i],n)=>{
     const {pc,list}=formsOf(m,i),k=ckey(m,i);lists[k]=list;const ix=curIx(k);
