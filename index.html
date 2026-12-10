@@ -950,7 +950,7 @@ function openSettings(){
    <button class="sw ${S.fretnums?"on":""}" data-set="fretnums">Números de traste<i></i></button>
    <button class="sw ${notation==="en"?"on":""}" data-set="notation">Notas en cifrado inglés (C D E)<i></i></button>
    <button class="btn" data-set="tour" style="flex:none;min-height:48px">Ver el tutorial otra vez</button>
-   <div class="note-info" style="text-align:center">Versión 8 · Todas las posiciones del acorde</div>`);
+   <div class="note-info" style="text-align:center">Versión 9 · Círculo con secuencia I-vi-ii-V</div>`);
 }
 $("gear").addEventListener("click",openSettings);
 $("sheet").addEventListener("click",e=>{
@@ -1253,10 +1253,11 @@ let cur={i:0,m:false};
 try{const d=JSON.parse(lsGet(CKEY)||"null");if(d&&Number.isInteger(d.i)&&d.i>=0&&d.i<12)cur={i:d.i,m:!!d.m}}catch(e){}
 const cif=(m,i)=>m?MIN[i]:MAJ[i];
 const spName=(m,i)=>notation==="es"?(m?MIN_ES[i]+" menor":MAJ_ES[i]+" mayor"):((m?MIN[i].slice(0,-1):MAJ[i])+(m?" menor":" mayor"));
-/* el acorde elegido + los que lo acompañan: el cuadrito de 2×2 del círculo (misma posición y la siguiente, mayores y menores) */
+/* secuencia clásica de la tonalidad: I - vi - ii - V - I (Do: C - Am - Dm - G - C).
+   La tonalidad es la del acorde elegido (o la de su relativa mayor, si es menor) y la secuencia arranca en el elegido. */
 function group(){
-  const {i,m}=cur,j=(i+1)%12;
-  return m?[[1,i],[0,i],[0,j],[1,j]]:[[0,i],[1,i],[1,j],[0,j]];
+  const {i,m}=cur,cyc=[[0,i],[1,i],[1,(i+11)%12],[0,(i+1)%12]];   // I, vi, ii, V
+  return m?[...cyc.slice(1),cyc[0]]:cyc;
 }
 const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
 function drawCircle(){
