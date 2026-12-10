@@ -294,7 +294,15 @@ button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .circ.show{display:block}
 .cc-back{position:absolute;top:max(8px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));z-index:3;height:32px;padding:0 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-weight:800;font-size:13px;color:var(--red-t)}
 .cc-main{position:absolute;inset:0;display:flex;gap:10px;padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
-.cc-left{flex:1 1 50%;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:center}
+.cc-left{flex:1 1 50%;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:center;position:relative}
+.cc-var{position:absolute;top:2px;right:0;z-index:3;display:none;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px}
+.circ.acordes .cc-var{display:flex}
+.cc-var button{font-size:10px;font-weight:800;padding:5px 8px;border-radius:999px;color:var(--mute);white-space:nowrap}
+.cc-var button.sel{background:var(--pick);color:#fff}
+.cc-mid{cursor:pointer}
+.cl-g{fill:var(--mute);font-size:6.5px;font-weight:800;text-anchor:middle;dominant-baseline:central;pointer-events:none;font-family:var(--font)}
+.cc-hint{fill:var(--mute);font-size:8px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none;font-family:var(--font);animation:cchint 1.8s ease-out forwards}
+@keyframes cchint{0%{opacity:0}12%{opacity:1}70%{opacity:1}100%{opacity:0}}
 #ccSvg{flex:1;min-height:0;width:100%}
 .cc-cap{text-align:center;line-height:1.35;padding-top:2px}.cc-cap b{display:block;font-size:14px;font-weight:800;color:var(--fg)}.cc-cap span{font-size:15px;font-weight:800;letter-spacing:.02em}
 .cc-cap .r,.cc-card.sel .cc-h b{color:var(--pick)}.cc-cap .g,.cc-card.good .cc-h b{color:var(--good)}
@@ -950,7 +958,7 @@ function openSettings(){
    <button class="sw ${S.fretnums?"on":""}" data-set="fretnums">Números de traste<i></i></button>
    <button class="sw ${notation==="en"?"on":""}" data-set="notation">Notas en cifrado inglés (C D E)<i></i></button>
    <button class="btn" data-set="tour" style="flex:none;min-height:48px">Ver el tutorial otra vez</button>
-   <div class="note-info" style="text-align:center">Versión 9 · Círculo con secuencia I-vi-ii-V</div>`);
+   <div class="note-info" style="text-align:center">Versión 10 · Círculo de quintas y de acordes</div>`);
 }
 $("gear").addEventListener("click",openSettings);
 $("sheet").addEventListener("click",e=>{
@@ -1239,7 +1247,7 @@ if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){window.add
 <div class="circ" id="circ" role="dialog" aria-label="Círculo de acordes">
   <button class="cc-back" id="ccBack">‹ Volver</button>
   <div class="cc-main">
-    <div class="cc-left"><svg id="ccSvg" viewBox="-100 -100 200 200" role="group" aria-label="Círculo de acordes"></svg><div class="cc-cap" id="ccCap"></div></div>
+    <div class="cc-left"><div class="cc-var" id="ccVar"><button data-v="ii">I–vi–ii–V7</button><button data-v="IV">I–vi–IV–V7</button></div><svg id="ccSvg" viewBox="-100 -100 200 200" role="group" aria-label="Círculo de acordes"></svg><div class="cc-cap" id="ccCap"></div></div>
     <div class="cc-right" id="ccGrid"></div>
   </div>
 </div>
@@ -1249,27 +1257,48 @@ if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){window.add
 const MAJ=["C","G","D","A","E","B","F♯","D♭","A♭","E♭","B♭","F"],MIN=["Am","Em","Bm","F♯m","C♯m","G♯m","E♭m","B♭m","Fm","Cm","Gm","Dm"];
 const MAJ_ES=["Do","Sol","Re","La","Mi","Si","Fa♯","Re♭","La♭","Mi♭","Si♭","Fa"],MIN_ES=["La","Mi","Si","Fa♯","Do♯","Sol♯","Mi♭","Si♭","Fa","Do","Sol","Re"];
 const majPc=i=>(i*7)%12,minPc=i=>(majPc(i)+9)%12,CKEY="gv_circ";
-let cur={i:0,m:false};
-try{const d=JSON.parse(lsGet(CKEY)||"null");if(d&&Number.isInteger(d.i)&&d.i>=0&&d.i<12)cur={i:d.i,m:!!d.m}}catch(e){}
+/* modo "quintas": círculo de quintas (i, m). Modo "acordes": círculo armónico de una tonalidad k, con la secuencia v ("ii": I-vi-ii-V7, "IV": I-vi-IV-V7) */
+let cur={i:0,m:false,mode:"quintas",k:0,v:"ii"};
+try{const d=JSON.parse(lsGet(CKEY)||"null"),ok=n=>Number.isInteger(n)&&n>=0&&n<12;
+  if(d){if(ok(d.i))cur.i=d.i;cur.m=!!d.m;if(ok(d.k))cur.k=d.k;if(d.v==="IV")cur.v="IV";if(d.mode==="acordes")cur.mode="acordes"}}catch(e){}
+const saveC=()=>lsSet(CKEY,JSON.stringify(cur));
+let midMsg="",midT=0;
 const cif=(m,i)=>m?MIN[i]:MAJ[i];
 const spName=(m,i)=>notation==="es"?(m?MIN_ES[i]+" menor":MAJ_ES[i]+" mayor"):((m?MIN[i].slice(0,-1):MAJ[i])+(m?" menor":" mayor"));
 /* secuencia clásica de la tonalidad: I - vi - ii - V - I (Do: C - Am - Dm - G - C).
    La tonalidad es la del acorde elegido (o la de su relativa mayor, si es menor) y la secuencia arranca en el elegido. */
 function group(){
+  if(cur.mode==="acordes"){                                      // círculo de acordes: I - vi - ii (o IV) - V7 de la tonalidad k
+    const k=cur.k,j=(k+11)%12;
+    return [{m:0,i:k,t:"maj",g:"I"},{m:1,i:k,t:"min",g:"vi"},cur.v==="IV"?{m:0,i:j,t:"maj",g:"IV"}:{m:1,i:j,t:"min",g:"ii"},{m:0,i:(k+1)%12,t:"dom7",g:"V7"}];
+  }
   const {i,m}=cur,cyc=[[0,i],[1,i],[1,(i+11)%12],[0,(i+1)%12]];   // I, vi, ii, V
-  return m?[...cyc.slice(1),cyc[0]]:cyc;
+  return (m?[...cyc.slice(1),cyc[0]]:cyc).map(([mm,ii])=>({m:mm,i:ii,t:mm?"min":"maj",g:""}));
 }
-const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+const lab=it=>cif(!!it.m,it.i)+(it.t==="dom7"?"7":"");
+const spNameT=it=>it.t==="dom7"?(notation==="es"?MAJ_ES[it.i]:MAJ[it.i])+" 7":spName(!!it.m,it.i);
+const GRADE_NAME={I:"I",vi:"vi",ii:"ii",IV:"IV",V7:"V7"};
 function drawCircle(){
-  const g=group(),sel=g[0];let h='<circle r="94" fill="none" stroke="var(--line)" stroke-width="1"/><circle r="66" fill="none" stroke="var(--line)" stroke-width="1"/><circle r="38" fill="none" stroke="var(--line)" stroke-width="1"/>';
+  const g=group(),sel=g[0],ac=cur.mode==="acordes";
+  let h='<circle r="94" fill="none" stroke="var(--line)" stroke-width="1"/><circle r="66" fill="none" stroke="var(--line)" stroke-width="1"/><circle r="38" fill="none" stroke="var(--line)" stroke-width="1"/>';
   for(let i=0;i<12;i++)for(const m of [0,1]){
     const r=m?52:80,a=i*Math.PI/6,x=(r*Math.sin(a)).toFixed(1),y=(-r*Math.cos(a)).toFixed(1);
-    const cls=same([m,i],sel)?"sel":g.some(q=>same(q,[m,i]))?"good":"";
-    h+=`<g class="cl ${m?"min":""} ${cls}" data-m="${m}" data-i="${i}" role="button" aria-label="${spName(!!m,i)}"><circle cx="${x}" cy="${y}" r="${m?12:14}" fill="transparent"/><text x="${x}" y="${y}">${cif(!!m,i)}</text></g>`;
+    const it=g.find(q=>q.m===m&&q.i===i),cls=it?(it===sel?"sel":"good"):"";
+    h+=`<g class="cl ${m?"min":""} ${cls}" data-m="${m}" data-i="${i}" role="button" aria-label="${spName(!!m,i)}"><circle cx="${x}" cy="${y}" r="${m?12:14}" fill="transparent"/><text x="${x}" y="${y}">${it?lab(it):cif(!!m,i)}</text></g>`;
+    if(ac&&it){                                                  // grado (I, vi, ii, V7) pegado a la letra, hacia el borde del anillo
+      const rr=m?r+10:r-11;
+      h+=`<text class="cl-g" x="${(rr*Math.sin(a)).toFixed(1)}" y="${(-rr*Math.cos(a)).toFixed(1)}">${GRADE_NAME[it.g]}</text>`;
+    }
   }
+  /* botón invisible del centro: alterna entre círculo de quintas y círculo de acordes */
+  h+=`<circle class="cc-mid" r="34" fill="transparent" role="button" aria-label="Cambiar entre círculo de quintas y círculo de acordes"/>`;
+  if(midMsg)h+=`<text class="cc-hint" x="0" y="-5">${midMsg[0]}</text><text class="cc-hint" x="0" y="8">${midMsg[1]}</text>`;
   $("ccSvg").innerHTML=h;
-  const names=g.map(([m,i])=>cif(!!m,i)),root=g[0];
-  $("ccCap").innerHTML=`<b>Círculo de ${root[0]?spName(true,root[1]):(notation==="es"?MAJ_ES[root[1]]:MAJ[root[1]])} (${names[0]})</b><span><i class="r" style="font-style:normal">${names[0]}</i> - ${names.slice(1).map(n=>`<i class="g" style="font-style:normal">${n}</i>`).join(" - ")} - <i class="r" style="font-style:normal">${names[0]}</i></span>`;
+  $("circ").classList.toggle("acordes",ac);
+  document.querySelectorAll("#ccVar button").forEach(b=>b.classList.toggle("sel",b.dataset.v===cur.v));
+  const names=g.map(lab),root=g[0];
+  const rn=root.m?spName(true,root.i):(notation==="es"?MAJ_ES[root.i]:MAJ[root.i]);
+  $("ccCap").innerHTML=`<b>${ac?"Círculo de acordes de ":"Círculo de "}${rn} (${names[0]})</b><span><i class="r" style="font-style:normal">${names[0]}</i> - ${names.slice(1).map(n=>`<i class="g" style="font-style:normal">${n}</i>`).join(" - ")} - <i class="r" style="font-style:normal">${names[0]}</i></span>`;
 }
 /* mini diapasón: solo los trastes donde se forma el acorde */
 function miniSvg(f,rootPc){
@@ -1295,18 +1324,18 @@ function miniSvg(f,rootPc){
 }
 const pos={},lists={};
 const tabTxt=f=>f.frets.map(x=>x<0?"x":x).join(" ");
-const ckey=(m,i)=>S.tuning.join(",")+"|"+m+"-"+i;
+const ckey=it=>S.tuning.join(",")+"|"+it.t+"-"+it.m+"-"+it.i;
 const curIx=k=>Math.min(pos[k]||0,Math.max(0,(lists[k]||[]).length-1));
 /* todas las posiciones, ordenadas desde el traste más bajo hasta el más alto */
-function formsOf(m,i){
-  const pc=m?minPc(i):majPc(i);
-  return{pc,list:chordShapes(pc,m?"min":"maj",S.tuning,true)};
+function formsOf(it){
+  const pc=it.m?minPc(it.i):majPc(it.i);
+  return{pc,list:chordShapes(pc,it.t,S.tuning,true)};
 }
 const footHtml=(list,ix)=>`<span>${list[ix].name}${list.length>1?" · "+(ix+1)+"/"+list.length:""}</span>${list.length>1&&list.length<=6?`<span class="cc-dots">${list.map((_,j)=>`<i data-d="${j}" class="${j===ix?"on":""}"></i>`).join("")}</span>`:""}`;
 function drawCards(){
-  $("ccGrid").innerHTML=group().map(([m,i],n)=>{
-    const {pc,list}=formsOf(m,i),k=ckey(m,i);lists[k]=list;const ix=curIx(k);
-    const head=`<div class="cc-h"><b>${cif(!!m,i)}</b><small>${spName(!!m,i)}</small>${list.length?`<i class="cc-tab">${tabTxt(list[ix])}</i>`:""}</div>`;
+  $("ccGrid").innerHTML=group().map((it,n)=>{
+    const {pc,list}=formsOf(it),k=ckey(it);lists[k]=list;const ix=curIx(k);
+    const head=`<div class="cc-h"><b>${lab(it)}</b><small>${it.g?it.g+" · ":""}${spNameT(it)}</small>${list.length?`<i class="cc-tab">${tabTxt(list[ix])}</i>`:""}</div>`;
     if(!list.length)return `<div class="cc-card ${n===0?"sel":"good"}">${head}<div class="cc-none">Sin forma sencilla en esta afinación</div></div>`;
     return `<div class="cc-card ${n===0?"sel":"good"}" data-k="${k}">${head}<div class="cc-view"><div class="cc-track" style="transform:translateX(${-ix*100}%)">${list.map(f=>`<div class="cc-slide">${miniSvg(f,pc)}</div>`).join("")}</div></div><div class="cc-f">${footHtml(list,ix)}</div></div>`;
   }).join("");
@@ -1343,9 +1372,17 @@ G.addEventListener("pointerup",endDrag);G.addEventListener("pointercancel",endDr
 G.addEventListener("click",e=>{const d=e.target.closest("[data-d]");if(!d)return;setIx(d.closest(".cc-card"),+d.dataset.d,true)});
 function render(){drawCircle();drawCards()}
 $("ccSvg").addEventListener("click",e=>{
+  if(e.target.closest(".cc-mid")){                                   // botón invisible del centro
+    cur.mode=cur.mode==="quintas"?"acordes":"quintas";midMsg=cur.mode==="acordes"?["Círculo de","acordes"]:["Círculo de","quintas"];
+    saveC();render();clearTimeout(midT);midT=setTimeout(()=>{midMsg="";if($("circ").classList.contains("show"))drawCircle()},1800);return;
+  }
   const g=e.target.closest(".cl");if(!g)return;
-  cur={i:+g.dataset.i,m:g.dataset.m==="1"};lsSet(CKEY,JSON.stringify(cur));render();
+  midMsg="";
+  if(cur.mode==="acordes")cur.k=+g.dataset.i;                        // una menor elige la tonalidad mayor de su misma posición (Am → Do)
+  else cur={...cur,i:+g.dataset.i,m:g.dataset.m==="1"};
+  saveC();render();
 });
+$("ccVar").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;cur.v=b.dataset.v;saveC();render()});
 /* siempre horizontal: si el celu está vertical, la pantalla se gira por software (la parte de arriba queda hacia la izquierda del celu) */
 function layoutC(){
   const c=$("circ");if(!c.classList.contains("show"))return;
