@@ -260,6 +260,8 @@ button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .dot.fing{font-size:max(11px,calc(var(--k)*40))}
 .dot.f0.mute:not(.on){color:var(--red-t);font-size:max(14px,calc(var(--k)*70));font-weight:800;line-height:1}
 .dot.f0.ring:not(.on){background:none;box-shadow:none;border:calc(var(--k)*6) solid var(--fg);border-radius:50%;width:calc(var(--k)*52);height:calc(var(--k)*52);font-size:0}
+.dlines{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;z-index:2;pointer-events:none}
+.dlines polyline{fill:none;stroke:#fff;stroke-opacity:.62;stroke-width:6;stroke-linejoin:round;stroke-linecap:round}
 .barre{position:absolute;height:calc(var(--k)*58);transform:translateY(-50%);border-radius:999px;z-index:2;pointer-events:none;
   background:linear-gradient(180deg,var(--d1),var(--d2) 60%,var(--d3));box-shadow:0 0 0 calc(var(--k)*3) var(--ring),0 calc(var(--k)*6) calc(var(--k)*16) var(--glow)}
 .barre.b{background:linear-gradient(180deg,var(--b1),var(--b2) 60%,var(--b3))}
@@ -273,6 +275,7 @@ button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .stage.openL .pill,.stage.openR .pill{opacity:0;pointer-events:none}
 .pill .fa{width:30px;height:30px;border:0;background:none;font-size:20px}
 .pill .nm{min-width:0;text-align:center;line-height:1.15;padding:0 4px;white-space:nowrap}.pill .nm b{display:block;font-size:12.5px;color:var(--red-t);font-weight:800;overflow:hidden;text-overflow:ellipsis}.pill .nm small{display:block;font-size:10px;color:var(--dim);font-weight:700;overflow:hidden;text-overflow:ellipsis}
+.layer.on.d{background:color-mix(in srgb,var(--good) 14%,var(--panel));color:var(--good);border-color:color-mix(in srgb,var(--good) 28%,transparent)}.layer.on.d i{background:var(--good)}
 .layer.on.c{background:var(--gold-bg);color:var(--gold);border-color:color-mix(in srgb,var(--gold) 25%,transparent)}.layer.on.c i{background:var(--gold)}
 .cbar{position:absolute;left:0;right:0;bottom:10px;z-index:7;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px 12px;display:none;flex-direction:column;gap:4px;box-shadow:0 8px 28px rgba(0,0,0,.18);transition:opacity .25s}
 .stage.cmode .cbar{display:flex}
@@ -282,6 +285,7 @@ button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
 .cb-name small{display:block;font-size:11px;color:var(--dim);font-weight:700}
 .cb-btns{display:flex;gap:6px;flex:none}
 .cb-b{height:34px;padding:0 11px;border-radius:10px;background:var(--panel2);color:var(--mute);font-weight:800;font-size:12px;white-space:nowrap;border:1px solid transparent}
+.cb-btns.d{gap:4px;width:100%}.cb-btns.d .cb-b{padding:0 4px;flex:1}
 .cb-b.sel{background:var(--gold-bg);color:var(--gold);border-color:color-mix(in srgb,var(--gold) 30%,transparent)}
 .cb-line{font-size:12.5px;color:var(--fg);font-weight:600;line-height:1.35}
 .cb-line b{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-right:8px;font-weight:800}
@@ -542,6 +546,7 @@ function shapeOf(L,t){const sh=chordShapes(L.root,L.type,t);return sh.length?sh[
 /* devuelve mapa "s,f" -> {a,b,root,gold,lab,fing,nc,...} para pintar; map.nut = marcas del cejuelo (x / o / f), map.bars = cejillas */
 function compute(state){
   if(state.active==="C")return computeC(state);
+  if(state.active==="D")return computeD(state);
   const t=state.tuning,map=new Map();map.nut=null;map.bars=[];
   const mk=pc=>({pc,a:0,b:0,root:0,gold:0,iv:0,nc:-1,rr:0,under:0,big:0,lab:null});
   const lab=(L,pc,fing)=>{
@@ -634,6 +639,73 @@ function identifyChord(eff,t){
   res.alts=cand.slice(1).filter(c=>m.miss.length||!c.miss.length).slice(0,4).map(c=>c.name);   // si el principal está completo, no se listan versiones sin quinta
   return res;
 }
+/* ---------- Capa D: tríadas ---------- */
+const TRIADS={
+ maj:{n:"Mayor",    adj:"mayor",      iv:[0,4,7],gr:["1","3","5"],  car:"Fundamental + tercera mayor + quinta justa. Suena estable, brillante y alegre."},
+ min:{n:"Menor",    adj:"menor",      iv:[0,3,7],gr:["1","♭3","5"], car:"Fundamental + tercera menor + quinta justa. Tiene un carácter más melancólico o introspectivo."},
+ dim:{n:"Disminuida",adj:"disminuida",iv:[0,3,6],gr:["1","♭3","♭5"],car:"Fundamental + tercera menor + quinta disminuida. Genera bastante tensión o suspenso."},
+ aug:{n:"Aumentada",adj:"aumentada",  iv:[0,4,8],gr:["1","3","♯5"],car:"Fundamental + tercera mayor + quinta aumentada. Suena inestable, misteriosa o sorpresiva."},
+ sus2:{n:"Sus2",    adj:"sus2",       iv:[0,2,7],gr:["1","2","5"],  car:"La segunda reemplaza a la tercera: no es ni mayor ni menor. Suena abierta y suspendida."},
+ sus4:{n:"Sus4",    adj:"sus4",       iv:[0,5,7],gr:["1","4","5"],  car:"La cuarta reemplaza a la tercera: no es ni mayor ni menor. Suena en suspenso y pide resolver."}};
+const TRI_ORDER=["maj","min","dim","aug","sus2","sus4"],D_GRP_LABELS=["6-5-4","5-4-3","4-3-2","3-2-1"],D_GROUPS=[[0,1,2],[1,2,3],[2,3,4],[3,4,5]];
+const mkD=()=>({on:true,root:0,type:"maj",view:"mastil",grp:0,shape:0,show:"notes",inv:0,roots:[0]});
+const INV_NAMES=["Fundamental","1ª inversión","2ª inversión"];
+/* nombres bien escritos (Do - Mi♭ - Sol♭): cada nota usa la letra que le corresponde al grado */
+const LET_PC=[0,2,4,5,7,9,11],ROOT_L=[0,1,1,2,2,3,3,4,5,5,6,6];
+function spellTriad(root,type){
+  const tri=TRIADS[type],LET=notation==="es"?["Do","Re","Mi","Fa","Sol","La","Si"]:["C","D","E","F","G","A","B"];
+  return tri.iv.map((iv,r)=>{
+    const pc=mod(root+iv,12),l=mod(ROOT_L[mod(root,12)]+(parseInt(tri.gr[r].replace(/[♭♯]/,""),10)-1),7);
+    const d=mod(pc-LET_PC[l]+6,12)-6;
+    return Math.abs(d)<=1?LET[l]+(d===1?"♯":d===-1?"♭":""):nName(pc);
+  });
+}
+const triadName=(root,type)=>spellTriad(root,type)[0]+" "+TRIADS[type].adj;
+const DF_CACHE=new Map();
+/* todas las formas de la tríada en 3 cuerdas vecinas (cada nota una vez), de la más baja a la más alta */
+function triadForms(root,type,tuning,grp){
+  const key=root+"|"+type+"|"+tuning.join(",")+"|"+grp;
+  if(DF_CACHE.has(key))return DF_CACHE.get(key);
+  const iv=TRIADS[type].iv,pcs=iv.map(i=>mod(root+i,12)),str=D_GROUPS[grp],out=[];
+  const opts=str.map(s=>{const o=[];for(let f=0;f<=FRETS;f++){const r=pcs.indexOf(mod(tuning[s]+f,12));if(r>=0)o.push({f,r})}return o});
+  for(const a of opts[0])for(const b of opts[1])for(const c of opts[2]){
+    if(new Set([a.r,b.r,c.r]).size<3)continue;
+    const fs=[a.f,b.f,c.f],lo=Math.min(...fs),hi=Math.max(...fs);
+    if(hi-lo>4)continue;                                                 // alcance de la mano
+    const ps=[a,b,c].map((x,i)=>({s:str[i],f:x.f,r:x.r,m:tuning[str[i]]+x.f})),bass=ps.reduce((x,y)=>y.m<x.m?y:x).r;
+    const frets=[-1,-1,-1,-1,-1,-1];ps.forEach(p=>frets[p.s]=p.f);
+    out.push({frets,pos:ps,lo,hi,inv:bass,name:bass===0?"Fundamental":bass===1?"1ª inversión":"2ª inversión"});
+  }
+  out.sort((x,y)=>x.lo-y.lo||x.inv-y.inv||x.hi-y.hi);
+  DF_CACHE.set(key,out);return out;
+}
+function dForm(state){state=state||S;const D=state.D,l=triadForms(D.root,D.type,state.tuning,D.grp);return l.length?l[Math.min(D.shape|0,l.length-1)]:null}
+function computeD(state){
+  const D=state.D,t=state.tuning,tri=TRIADS[D.type],names=spellTriad(D.root,D.type),pcs=tri.iv.map(i=>mod(D.root+i,12)),map=new Map();
+  map.nut=null;map.bars=[];map.lines=[];
+  const put=(s,f,r,root)=>{
+    root=root==null?D.root:root;const nm=root===D.root?names:spellTriad(root,D.type),old=map.get(s+","+f);
+    if(old&&old.root&&r!==0)return;                                       // la raíz de una tríada manda si dos notas coinciden
+    map.set(s+","+f,{pc:mod(root+tri.iv[r],12),a:r===2?0:1,b:r===2?1:0,root:r===0?1:0,gold:r===1?1:0,iv:tri.iv[r],nc:-1,rr:0,under:0,big:0,lab:D.show==="deg"?tri.gr[r]:nm[r]});
+  };
+  const line=fm=>map.lines.push(fm.pos.slice().sort((x,y)=>x.s-y.s).map(p=>({s:p.s,f:p.f})));
+  if(D.view==="formas"){const fm=dForm(state);if(fm){fm.pos.forEach(p=>put(p.s,p.f,p.r));line(fm)}}
+  else if(D.view==="cadena"){
+    /* todas las notas de la tríada en las 3 cuerdas; una línea por cada posición uniendo solo sus 3 notas */
+    D_GROUPS[D.grp].forEach(s=>{for(let f=0;f<=FRETS;f++){const r=pcs.indexOf((t[s]+f)%12);if(r>=0)put(s,f,r)}});
+    triadForms(D.root,D.type,t,D.grp).forEach(line);
+  }
+  else if(D.view==="posicion"){
+    /* una misma posición (inversión + cuerdas) para las raíces elegidas, cada una con su línea */
+    (D.roots||[]).slice().sort((x,y)=>(y===D.root)-(x===D.root)).forEach(rt=>triadForms(rt,D.type,t,D.grp).filter(fm=>fm.inv===D.inv).forEach(fm=>{fm.pos.forEach(p=>put(p.s,p.f,p.r,rt));line(fm)}));
+  }
+  else{
+    for(let s=0;s<6;s++)for(let f=0;f<=FRETS;f++){const r=pcs.indexOf((t[s]+f)%12);if(r>=0)put(s,f,r)}
+    D_GROUPS.forEach((_,g)=>triadForms(D.root,D.type,t,g).forEach(line));
+  }
+  map.tri={type:D.type,names,pcs};
+  return map;
+}
 function computeC(state){
   const t=state.tuning,C=state.C,map=new Map(),eff=effFrets(C),res=identifyChord(eff,t);
   map.bars=[];map.res=res;
@@ -656,7 +728,7 @@ const S={
   tuningIdx:0,tuning:TUNINGS[0].m.slice(),
   A:mkL("scale",0,"major",[5],true),
   B:mkL("chord",7,"maj",[1],false),
-  C:mkC(),
+  C:mkC(),D:mkD(),
   active:"A",show:"notes",showF:"fingers",panel:null,heard:new Set(),fretnums:true,theme:"light",
   acc:{scale:"Mayor / Menor",chord:"Tríadas"}};
 const $=id=>document.getElementById(id);
@@ -665,7 +737,7 @@ let dots=[],tourBusy=false;
 const KEY="gv_state_v1",TOUR_KEY="gv_tour_done";
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
-function save(){if(tourBusy)return;lsSet(KEY,JSON.stringify({A:S.A,B:S.B,C:{fr:S.C.fr,barre:S.C.barre,bf:S.C.bf,bt:S.C.bt},active:S.active,show:S.show,showF:S.showF,tuningIdx:S.tuningIdx,notation,fretnums:S.fretnums,theme:S.theme}))}
+function save(){if(tourBusy)return;lsSet(KEY,JSON.stringify({A:S.A,B:S.B,C:{fr:S.C.fr,barre:S.C.barre,bf:S.C.bf,bt:S.C.bt},D:S.D,active:S.active,show:S.show,showF:S.showF,tuningIdx:S.tuningIdx,notation,fretnums:S.fretnums,theme:S.theme}))}
 function loadSaved(){
   try{const raw=lsGet(KEY);if(!raw)return false;const d=JSON.parse(raw);
     const normL=L=>{
@@ -679,9 +751,13 @@ function loadSaved(){
     };
     const A=normL(d.A),B=normL(d.B);
     if(!A||!B||!TUNINGS[d.tuningIdx])return false;
-    S.A=A;S.B=B;S.active=["A","B","C"].includes(d.active)?d.active:"A";
+    S.A=A;S.B=B;S.active=["A","B","C","D"].includes(d.active)?d.active:"A";
     if(d.C&&Array.isArray(d.C.fr)&&d.C.fr.length===6&&d.C.fr.every(f=>Number.isInteger(f)&&f>=-1&&f<=FRETS)){S.C.fr=d.C.fr.slice();S.C.barre=Number.isInteger(d.C.barre)&&d.C.barre>=0&&d.C.barre<=FRETS?d.C.barre:0;
       const ok=n=>Number.isInteger(n)&&n>=0&&n<=5;S.C.bf=ok(d.C.bf)?d.C.bf:0;S.C.bt=ok(d.C.bt)?d.C.bt:5;if(S.C.bf>S.C.bt)[S.C.bf,S.C.bt]=[S.C.bt,S.C.bf]}
+    if(d.D&&Number.isInteger(d.D.root)&&d.D.root>=0&&d.D.root<12&&TRIADS[d.D.type]){
+      S.D.root=d.D.root;S.D.type=d.D.type;S.D.view=["formas","cadena","posicion"].includes(d.D.view)?d.D.view:"mastil";
+      S.D.inv=[0,1,2].includes(d.D.inv)?d.D.inv:0;S.D.roots=Array.isArray(d.D.roots)?[...new Set(d.D.roots.filter(x=>Number.isInteger(x)&&x>=0&&x<12))]:[S.D.root];
+      S.D.grp=Number.isInteger(d.D.grp)&&d.D.grp>=0&&d.D.grp<4?d.D.grp:0;S.D.shape=Number.isInteger(d.D.shape)&&d.D.shape>=0?d.D.shape:0;S.D.show=d.D.show==="deg"?"deg":"notes"}
     S.show=["clean","notes","deg"].includes(d.show)?d.show:"notes";
     S.showF=["fingers","notes","deg"].includes(d.showF)?d.showF:"fingers";
     S.tuningIdx=d.tuningIdx;S.tuning=TUNINGS[d.tuningIdx].m.slice();notation=d.notation==="en"?"en":"es";S.fretnums=d.fretnums!==false;S.theme=["light","dark","t2"].includes(d.theme)?d.theme:(d.dark===true?"dark":"light");return true;
@@ -717,7 +793,7 @@ const inkFor=hex=>{const n=parseInt(hex.slice(1),16),l=(.299*(n>>16)+.587*((n>>8
 const xPct=s=>(48+80*s)/496*100, midY=f=>(cum(f-1)+cum(f))/2*100;
 /* capa cuya forma de acorde se está viendo (la activa primero) */
 function shapeLayer(){
-  if(S.active==="C")return null;
+  if(S.active==="C"||S.active==="D")return null;
   const c=[S[S.active],S[S.active==="A"?"B":"A"]];
   return c.find(L=>L&&L.on&&L.kind==="chord"&&L.mode!=="all"&&shapeOf(L,S.tuning))||null;
 }
@@ -749,18 +825,28 @@ function render(){
     map.bars.forEach(b=>{const e=document.createElement("div");e.className="barre"+(b.key==="b"?" b":"");
       e.style.left=`calc(${xPct(b.from)}% - var(--k)*29)`;e.style.width=`calc(${xPct(b.to)-xPct(b.from)}% + var(--k)*58)`;e.style.top=midY(b.fret)+"%";board.appendChild(e)});
   }
+  const lk=JSON.stringify(map.lines||[]);
+  if(board._lk!==lk){
+    board._lk=lk;let sv=board.querySelector(".dlines");
+    if(!sv){sv=document.createElementNS("http://www.w3.org/2000/svg","svg");sv.setAttribute("class","dlines");sv.setAttribute("viewBox","0 0 496 2200");sv.setAttribute("preserveAspectRatio","none");board.appendChild(sv)}
+    const X=s=>48+80*s,Y=f=>f===0?-35:midY(f)*22;
+    sv.innerHTML=(map.lines||[]).filter(l=>l.length>1).map(l=>'<polyline points="'+l.map(p=>X(p.s).toFixed(1)+","+Y(p.f).toFixed(1)).join(" ")+'"/>').join("");
+  }
   $("tuningName").textContent=TUNINGS[S.tuningIdx].n;
   applyTheme();
   const onB=S.active==="B";
   stage.classList.toggle("pink",onB);
-  stage.classList.toggle("cmode",S.active==="C");
+  stage.classList.toggle("cmode",S.active==="C"||S.active==="D");
   if(S.active==="C")renderCbar(map.res);
+  if(S.active==="D")renderDbar();
   stage.classList.toggle("openL",S.panel==="L");stage.classList.toggle("openR",S.panel==="R");
   $("tabL").classList.toggle("on",S.panel==="L");$("tabR").classList.toggle("on",S.panel==="R");
   document.querySelectorAll(".fnum").forEach(e=>e.style.display=S.fretnums?"":"none");
-  const sl=shapeLayer(),pill=$("pill");
-  pill.classList.toggle("show",!!sl&&!S.panel&&!tourBusy);
-  if(sl){const sh=chordShapes(sl.root,sl.type,S.tuning),i=Math.min(sl.shape|0,sh.length-1);
+  const sl=shapeLayer(),pill=$("pill"),dp=S.active==="D"&&S.D.view==="formas";
+  pill.classList.toggle("show",(!!sl||dp)&&!S.panel&&!tourBusy);
+  if(dp){const l=triadForms(S.D.root,S.D.type,S.tuning,S.D.grp),i=Math.min(S.D.shape|0,Math.max(0,l.length-1));
+    $("pillName").textContent=triadName(S.D.root,S.D.type);$("pillSub").textContent=l.length?l[i].name.replace("Fundamental","Fund.").replace(" inversión"," inv.")+" · "+D_GRP_LABELS[S.D.grp]+" · "+(i+1)+"/"+l.length:"Sin formas"}
+  else if(sl){const sh=chordShapes(sl.root,sl.type,S.tuning),i=Math.min(sl.shape|0,sh.length-1);
     $("pillName").textContent=layerTitle(sl);$("pillSub").textContent=sh[i].name+" · "+(i+1)+"/"+sh.length}
   save();
   if(S.panel==="L")renderPanelL();
@@ -794,7 +880,7 @@ function renderPanelC(){
    <div class="phead"><h2>Guitar Visualizer</h2><button data-act="close">Listo</button></div>
    <div class="ptitle"><i></i><span>${r.name}</span></div>
    <div class="pbody">
-    <div style="display:flex;flex-direction:column;gap:8px">${layerBtnHtml("A","Capa A")}${layerBtnHtml("B","Capa B")}${layerBtnHtml("C","Capa C")}</div>
+    <div style="display:flex;flex-direction:column;gap:8px">${layerBtnHtml("A","Capa A")}${layerBtnHtml("B","Capa B")}${layerBtnHtml("C","Capa C")}${layerBtnHtml("D","Capa D")}</div>
     <div class="lab">Afinación</div>
     <button class="btn sel-chev" data-act="tuning"><b>${TUNINGS[S.tuningIdx].n}</b><small>${letters}</small></button>
     <div class="lab">Acorde</div>
@@ -832,6 +918,7 @@ function cTap(s,f){
 }
 function renderPanelL(){
   if(S.active==="C")return renderPanelC();
+  if(S.active==="D")return renderPanelD();
   const keep=panelL.scrollTop,L=S[S.active],kind=L.kind,isScale=kind==="scale",isChord=kind==="chord",isNotes=kind==="notes";
   const shapeMode=isChord&&L.mode!=="all";
   const defs=isScale?SCALES:CHORDS,groups=isScale?SCALE_GROUPS:CHORD_GROUPS,accKey=isScale?"scale":"chord";
@@ -888,7 +975,7 @@ function renderPanelL(){
    <div class="phead"><h2>Guitar Visualizer</h2><button data-act="close">Listo</button></div>
    <div class="ptitle"><i></i><span>${layerTitle(L)}</span></div>
    <div class="pbody">
-    <div style="display:flex;flex-direction:column;gap:8px">${layerBtn("A","Capa A")}${layerBtn("B","Capa B")}${layerBtn("C","Capa C")}</div>
+    <div style="display:flex;flex-direction:column;gap:8px">${layerBtn("A","Capa A")}${layerBtn("B","Capa B")}${layerBtn("C","Capa C")}${layerBtn("D","Capa D")}</div>
     <div class="lab">Afinación</div>
     <button class="btn sel-chev" data-act="tuning"><b>${TUNINGS[S.tuningIdx].n}</b><small>${letters}</small></button>
     <div class="lab">Vista</div>
@@ -896,6 +983,67 @@ function renderPanelL(){
     ${body}
    </div>`;
   panelL.scrollTop=keep;
+}
+/* ---- Capa D: tarjeta y panel de tríadas ---- */
+function dInfoHtml(){
+  const D=S.D,tri=TRIADS[D.type],names=spellTriad(D.root,D.type);
+  if(D.view==="posicion")return {title:tri.n+" · "+INV_NAMES[D.inv].replace(" inversión"," inv."),notes:"Cuerdas "+D_GRP_LABELS[D.grp],grades:(D.roots||[]).length+" de 12 raíces",car:tri.car};
+  return {title:triadName(D.root,D.type),notes:names.join(" · "),grades:tri.gr.join(" · "),car:tri.car};
+}
+function renderDbar(){
+  const D=S.D,i=dInfoHtml(),btn=(v,t)=>`<button class="cb-b ${D.view===v?"sel":""}" data-act="dview" data-v="${v}">${t}</button>`;
+  const html=`<div class="cb-top"><div class="cb-name"><b>${i.title}</b><small>${i.notes} · ${i.grades}</small></div></div><div class="cb-btns d">${btn("mastil","Mástil")}${btn("formas","Formas")}${btn("cadena","Cadena")}${btn("posicion","Posición")}</div><div class="cb-line hint">${i.car}</div>`,el=$("cbar");
+  if(el._h!==html){el._h=html;el.innerHTML=html}
+}
+function renderPanelD(){
+  const keep=panelL.scrollTop,D=S.D,i=dInfoHtml(),letters=S.tuning.map(m=>NOTES_EN[m%12].replace("♯","#")).join(" ");
+  const sg=(act,val,cur,txt)=>`<button class="${String(cur)===String(val)?"sel":""}" data-act="${act}" data-v="${val}">${txt}</button>`;
+  let forms="";
+  if(D.view==="posicion"){
+    forms=`<div class="lab">Posición</div><div class="seg">${INV_NAMES.map((t,v)=>sg("dinv",v,D.inv,t.replace(" inversión"," inv."))).join("")}</div><div class="lab">Cuerdas</div><div class="seg">${D_GRP_LABELS.map((t,g)=>sg("dgrp",g,D.grp,t)).join("")}</div>`;
+  }else if(D.view==="cadena"){
+    forms=`<div class="lab">Cuerdas</div><div class="seg">${D_GRP_LABELS.map((t,g)=>sg("dgrp",g,D.grp,t)).join("")}</div><div class="note-info">Todas las formas de la tríada en esas 3 cuerdas, cada posición con su línea uniendo sus 3 notas.</div>`;
+  }else if(D.view==="formas"){
+    const l=triadForms(D.root,D.type,S.tuning,D.grp),n=l.length,ix=Math.min(D.shape|0,Math.max(0,n-1)),fm=l[ix];
+    forms=`<div class="lab">Cuerdas</div><div class="seg">${D_GRP_LABELS.map((t,g)=>sg("dgrp",g,D.grp,t)).join("")}</div>`+
+      (fm?`<div class="lab">Forma</div><div class="forma"><button class="fa" data-act="dstep" data-v="-1" aria-label="Forma anterior">‹</button><div class="fm"><b>${fm.name}</b><small>${ix+1} de ${n}</small></div><button class="fa" data-act="dstep" data-v="1" aria-label="Forma siguiente">›</button></div>
+        <div class="tabtxt">${fm.frets.map(f=>f<0?"x":f).join(" ")}</div>`:`<div class="note-info">No hay formas de esta tríada en ese grupo de cuerdas.</div>`);
+  }
+  panelL.innerHTML=`
+   <div class="phead"><h2>Guitar Visualizer</h2><button data-act="close">Listo</button></div>
+   <div class="ptitle"><i></i><span>${i.title}</span></div>
+   <div class="pbody">
+    <div style="display:flex;flex-direction:column;gap:8px">${layerBtnHtml("A","Capa A")}${layerBtnHtml("B","Capa B")}${layerBtnHtml("C","Capa C")}${layerBtnHtml("D","Capa D")}</div>
+    <div class="lab">Afinación</div>
+    <button class="btn sel-chev" data-act="tuning"><b>${TUNINGS[S.tuningIdx].n}</b><small>${letters}</small></button>
+    <div class="lab">Ver</div>
+    <div class="seg">${sg("dview","mastil",D.view,"Mástil")}${sg("dview","formas",D.view,"Formas")}${sg("dview","cadena",D.view,"Cadena")}${sg("dview","posicion",D.view,"Posición")}</div>
+    ${forms}
+    <div class="lab">Mostrar</div>
+    <div class="seg">${sg("dshow","notes",D.show,"Notas")}${sg("dshow","deg",D.show,"1 3 5")}</div>
+    ${D.view==="posicion"?`<div class="tonic-h">Tríadas a ver<span>${(D.roots||[]).length} de 12</span></div>
+    <div class="seg" style="margin-bottom:8px"><button data-act="drall" data-v="1">Todas</button><button data-act="drall" data-v="0">Ninguna</button></div>
+    <div class="grid3">${NOTES_ES.map((_,pc)=>`<button class="btn ${(D.roots||[]).includes(pc)?"sel":""}" data-act="drtog" data-v="${pc}">${spellTriad(pc,D.type)[0]}</button>`).join("")}</div>`:`<div class="tonic-h">Raíz<span>${spellTriad(D.root,D.type)[0]}</span></div>
+    <div class="grid3">${NOTES_ES.map((_,pc)=>`<button class="btn ${D.root===pc?"sel":""}" data-act="droot" data-v="${pc}">${spellTriad(pc,"maj")[0]}</button>`).join("")}</div>`}
+    <div class="lab">Tipo de tríada</div>
+    <div class="grid3" style="grid-template-columns:1fr 1fr">${TRI_ORDER.map(k=>`<button class="btn ${D.type===k?"sel":""}" style="padding:0 2px;font-size:12.5px" data-act="dtype" data-v="${k}">${TRIADS[k].n}</button>`).join("")}</div>
+    <div class="cpanel" style="margin-top:10px"><div class="cb-line"><b>Notas</b>${i.notes}</div><div class="cb-line"><b>Grados</b>${i.grades}</div><div class="cb-line hint">${i.car}</div></div>
+   </div>`;
+  panelL.scrollTop=keep;
+}
+function dAct(a,v){
+  const D=S.D;
+  if(a==="droot"){D.root=+v;D.shape=0}
+  else if(a==="dtype"){D.type=v;D.shape=0}
+  else if(a==="dview"){D.view=v;D.shape=0;if(v==="posicion"&&!(D.roots||[]).length)D.roots=[D.root]}
+  else if(a==="dinv")D.inv=+v;
+  else if(a==="drtog"){const r=+v,i=D.roots.indexOf(r);if(i>=0)D.roots.splice(i,1);else D.roots.push(r)}
+  else if(a==="drall")D.roots=+v?[0,1,2,3,4,5,6,7,8,9,10,11]:[];
+  else if(a==="dgrp"){D.grp=+v;D.shape=0}
+  else if(a==="dstep"){const n=triadForms(D.root,D.type,S.tuning,D.grp).length;if(n)D.shape=mod((D.shape|0)+(+v),n)}
+  else if(a==="dshow")D.show=v;
+  else if(a==="dclear")Object.assign(D,mkD());
+  render();if(typeof autoFit==="function")autoFit();
 }
 /* cambia el tipo de vista de una capa recordando lo que tenía en cada una */
 function setKind(L,kind){
@@ -914,6 +1062,8 @@ panelL.addEventListener("click",e=>{
   const el=e.target.closest("[data-act]");if(!el)return;
   const a=el.dataset.act,v=el.dataset.v,L=S[S.active];
   if(a==="close")return setPanel(null);
+  if(/^d(view|grp|step|root|type|show|clear|inv|rtog|rall)$/.test(a))return dAct(a,v);
+  if(a==="clear"&&v==="D")return dAct("dclear");
   if(a==="cbarre"||a==="cclear")return cAct(a);
   if(a==="clear"&&v==="C")return cAct("cclear");
   if(a==="clear"){S[v].on=false;S[v].targets=[];S[v].notes=[];S.active=v==="A"&&S.B.on?"B":"A";if(v==="B")S.active="A";return render()}
@@ -958,12 +1108,12 @@ function openSettings(){
    <button class="sw ${S.fretnums?"on":""}" data-set="fretnums">Números de traste<i></i></button>
    <button class="sw ${notation==="en"?"on":""}" data-set="notation">Notas en cifrado inglés (C D E)<i></i></button>
    <button class="btn" data-set="tour" style="flex:none;min-height:48px">Ver el tutorial otra vez</button>
-   <div class="note-info" style="text-align:center">Versión 10 · Círculo de quintas y de acordes</div>`);
+   <div class="note-info" style="text-align:center">Versión 14 · Capa D: tríadas, posiciones</div>`);
 }
 $("gear").addEventListener("click",openSettings);
 $("sheet").addEventListener("click",e=>{
   const t=e.target.closest("[data-tun]"),s=e.target.closest("[data-set]");
-  if(t){S.tuningIdx=+t.dataset.tun;S.tuning=TUNINGS[S.tuningIdx].m.slice();S.A.shape=0;S.B.shape=0;S.heard.clear();mic.hkey="";closeModal();render();autoFit();return}
+  if(t){S.tuningIdx=+t.dataset.tun;S.tuning=TUNINGS[S.tuningIdx].m.slice();S.A.shape=0;S.B.shape=0;S.D.shape=0;S.heard.clear();mic.hkey="";closeModal();render();autoFit();return}
   if(!s)return;const k=s.dataset.set;
   if(k==="theme"){S.theme=s.dataset.v;s.parentElement.querySelectorAll("button").forEach(b=>b.classList.toggle("sel",b===s));render()}
   if(k==="fretnums"){S.fretnums=!S.fretnums;s.classList.toggle("on",S.fretnums);render()}
@@ -998,9 +1148,10 @@ function shapeRange(f){
 function autoFit(){
   if(tourBusy)return;
   if(S.panel){if(Z.auto||Z.z>1){Z.auto=false;zReset(true)}return}
-  const L=shapeLayer();
-  if(!L){if(Z.auto){Z.auto=false;zReset(true)}return}
-  const f=shapeOf(L,S.tuning);if(!f)return;
+  let f=null;
+  if(S.active==="D"&&S.D.view==="formas"){const fm=dForm();if(fm)f={frets:fm.frets}}
+  else{const L=shapeLayer();if(L)f=shapeOf(L,S.tuning)}
+  if(!f){if(Z.auto){Z.auto=false;zReset(true)}return}
   const k=zK(),bw=496*k,bh=2200*k,W=stage.clientWidth,H=stage.clientHeight;
   const [a,b]=shapeRange(f),Y0=a===0?-50*k:cum(a)*bh,Y1=cum(b)*bh;
   const zmax=Math.min(Z.max,W*.78/bw),zH=(H*.86-64)/Math.max(Y1-Y0,1);
@@ -1010,6 +1161,7 @@ function autoFit(){
 }
 $("pill").addEventListener("click",e=>{
   const b=e.target.closest("[data-pill]");if(!b)return;
+  if(S.active==="D"&&S.D.view==="formas")return dAct("dstep",b.dataset.pill);
   const L=shapeLayer();if(!L)return;
   stepShape(L,+b.dataset.pill);render();autoFit();
 });
@@ -1070,7 +1222,7 @@ boardwrap.addEventListener("click",e=>{
   let f=0;if(y>=0)for(let i=1;i<=FRETS;i++){if(y<=cum(i)){f=i;break}}
   cTap(s,f);
 });
-cbarEl.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(b)cAct(b.dataset.act)});
+cbarEl.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(!b)return;if(b.dataset.act[0]==="d")dAct(b.dataset.act,b.dataset.v);else cAct(b.dataset.act)});
 function flash(el,ok){
   if(!ok){const m=document.createElement("div");m.className="miss-flash";m.style.left=el.style.left;m.style.top=el.style.top;board.appendChild(m);setTimeout(()=>m.remove(),650);return}
   el.classList.remove("hit");void el.offsetWidth;el.classList.add("hit");setTimeout(()=>el.classList.remove("hit"),650);
